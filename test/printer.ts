@@ -2394,6 +2394,146 @@ describe("printer", function () {
     });
   });
 
+  // See issue #185.
+  describe("without options.useTabs", function () {
+    const source = [
+      "function f(x) {",
+      "\tif (x) {",
+      "\t\treturn `",
+      "\t\t\ta`;",
+      "\t}",
+      "}",
+    ];
+    const newStatement = () =>
+      b.ifStatement(
+        b.identifier("y"),
+        b.blockStatement([b.expressionStatement(b.identifier("z"))]),
+      );
+    const newLines = ["if (y) {", "\tz;", "}"];
+    const edited = [
+      source[0],
+      ...newLines.map((line) => "\t" + line),
+      "",
+      ...source.slice(1),
+    ].join(eol);
+    const edit = (ast: any) =>
+      ast.program.body[0].body.body.unshift(newStatement());
+
+    ["acorn", "babel", "esprima", "flow", "typescript"].forEach((name) => {
+      const parser = require(`../parsers/${name}`);
+
+      it(`uses tabs if the source does, with ${name}`, function () {
+        const ast = parse(source.join(eol), { parser });
+        edit(ast);
+        assert.strictEqual(recast.print(ast).code, edited);
+      });
+    });
+
+    it("keeps the tabs whatever the tabWidth is", function () {
+      [undefined, 2, 4, 8].forEach((parseWidth) => {
+        [undefined, 2, 4, 8].forEach((printWidth) => {
+          [undefined, true].forEach((useTabs) => {
+            const options = { tabWidth: printWidth ?? 4, useTabs };
+            if (!printWidth) delete (options as any).tabWidth;
+            const ast = parse(source.join(eol), { tabWidth: parseWidth ?? 4 });
+            const message = `${parseWidth} ${JSON.stringify(options)}`;
+            assert.strictEqual(
+              recast.print(ast, options).code,
+              source.join(eol),
+              message,
+            );
+            edit(ast);
+            assert.strictEqual(
+              recast.print(ast, options).code,
+              edited,
+              message,
+            );
+          });
+        });
+      });
+    });
+
+    it("does not guess the tabWidth from comments", function () {
+      const comment = ["/**", " * a", " * b", " */"];
+      const code = [
+        ...comment,
+        "a;",
+        ...comment,
+        "function f() {",
+        "\tb;",
+        "}",
+      ];
+      const ast = parse(code.join(eol));
+      ast.program.body[1].body.body.push(newStatement());
+      const expected = [
+        ...code.slice(0, -1),
+        "",
+        ...newLines.map((line) => "\t" + line),
+        "}",
+      ].join(eol);
+      assert.strictEqual(recast.print(ast).code, expected);
+      assert.strictEqual(recast.print(ast, { useTabs: true }).code, expected);
+    });
+
+    it("uses spaces if most of the source does", function () {
+      const code = [
+        "function f() {",
+        "  a(`",
+        "\tb",
+        "\tc",
+        "\td`);",
+        "\te();",
+        "  g();",
+        "}",
+      ];
+      const ast = parse(code.join(eol));
+      ast.program.body[0].body.body.push(newStatement());
+      assert.strictEqual(
+        recast.print(ast).code,
+        [...code.slice(0, -1), "", "  if (y) {", "    z;", "  }", "}"].join(
+          eol,
+        ),
+      );
+    });
+
+    it("prefers options.useTabs", function () {
+      const ast = parse(source.join(eol));
+      ast.program.body.push(newStatement());
+      const print = (useTabs?: boolean) =>
+        new Printer({ useTabs }).print(ast).code;
+      const expected = [...source, "", ...newLines].join(eol);
+      assert.strictEqual(print(), expected);
+      assert.strictEqual(print(true), expected);
+      assert.strictEqual(print(false), expected.replace("\tz;", "    z;"));
+    });
+
+    it("uses the source of a statement in a new program", function () {
+      const { body } = parse(source.join(eol)).program;
+      const program = b.program([
+        b.blockStatement([b.blockStatement(body), newStatement()]),
+      ]);
+      const printer = new Printer({ tabWidth: 2 });
+      const code = printer.print(program).code;
+      assert.ok(!/^\t* /m.test(code), code);
+
+      // The next tree that is printed may have another source, or none.
+      assert.strictEqual(
+        printer.print(newStatement()).code,
+        ["if (y) {", "  z;", "}"].join(eol),
+      );
+    });
+
+    it("does not change prettyPrint", function () {
+      const ast = parse(["{", "\ta;", "}"].join(eol));
+      const printer = new Printer();
+      printer.print(ast);
+      assert.strictEqual(
+        printer.printGenerically(ast).code,
+        ["{", "    a;", "}"].join(eol),
+      );
+    });
+  });
+
   it("preserves indentation in unmodified template expressions", function () {
     const printer = new Printer({
       tabWidth: 2,
