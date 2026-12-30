@@ -2569,6 +2569,46 @@ describe("printer", function () {
       });
     });
 
+    it("indents the code in a new template literal", function () {
+      const template = () =>
+        b.expressionStatement(
+          b.templateLiteral(
+            [
+              b.templateElement({ raw: "\n    a", cooked: "\n    a" }, false),
+              b.templateElement({ raw: "", cooked: "" }, true),
+            ],
+            [b.arrowFunctionExpression([], b.blockStatement([newStatement()]))],
+          ),
+        );
+      const lines = [
+        "`",
+        "    a${() => {",
+        "    if (y) {",
+        "        z;",
+        "    }",
+        "}}`;",
+      ];
+      const expected = lines.join(eol);
+      const program = b.program([template()]);
+      const printer = new Printer();
+      assert.strictEqual(printer.print(program).code, expected);
+      assert.strictEqual(printer.printGenerically(program).code, expected);
+      assert.strictEqual(
+        printer.printGenerically(parse(expected)).code,
+        expected,
+      );
+
+      const ast = parse(["{", "\ta;", "}"].join(eol));
+      ast.program.body.push(template());
+      assert.strictEqual(
+        printer.print(ast).code,
+        [
+          ...["{", "\ta;", "}", "", "`", "    a${() => {"],
+          ...["\tif (y) {", "\t\tz;", "\t}", "}}`;"],
+        ].join(eol),
+      );
+    });
+
     it("does not change prettyPrint", function () {
       const ast = parse(["{", "\ta;", "}"].join(eol));
       const printer = new Printer();

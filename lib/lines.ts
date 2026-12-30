@@ -19,6 +19,10 @@ type LineInfo = {
   readonly line: string;
   readonly indent: number;
   readonly locked: boolean;
+  // Whether the whitespace at the start of this line is part of the value of a
+  // literal in the original source. Other locked lines are often new code, such
+  // as that in the expressions of a template literal.
+  readonly verbatim?: boolean;
   readonly sliceStart: number;
   readonly sliceEnd: number;
   // The U+2028 or U+2029 before this line, if it follows one.
@@ -296,7 +300,11 @@ export class Lines {
   // this is only for use by the parser, before the Lines are shared.
   lockIndentation(firstLine: number, lastLine: number) {
     for (let line = firstLine; line <= lastLine; ++line) {
-      this.infos[line - 1] = { ...this.infos[line - 1], locked: true };
+      this.infos[line - 1] = {
+        ...this.infos[line - 1],
+        locked: true,
+        verbatim: true,
+      };
     }
   }
 
@@ -658,11 +666,10 @@ export class Lines {
       const before = info.line.slice(0, info.sliceStart);
       if (
         isOnlyWhitespace(before) &&
-        (info.locked ||
+        (info.verbatim ||
           (reuseWhitespace && countSpaces(before, tabWidth) === indent))
       ) {
-        // Reuse original spaces if the indentation is correct. Those of a
-        // locked line are part of a string or template literal.
+        // Reuse original spaces if the indentation is correct.
         parts.push(info.line.slice(0, info.sliceEnd));
         continue;
       }
@@ -1034,6 +1041,7 @@ function sliceInfo(info: LineInfo, startCol: number, endCol?: number) {
     // Cutting into the start of a line unlocks its indentation, but
     // trimming only the end of the line does not.
     locked: keepsLineStart && info.locked,
+    verbatim: keepsLineStart && info.verbatim,
     sliceStart: sliceStart,
     sliceEnd: sliceEnd,
     separator: info.separator,
