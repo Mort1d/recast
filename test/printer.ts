@@ -2482,7 +2482,6 @@ describe("printer", function () {
         "\tb",
         "\tc",
         "\td`);",
-        "\te();",
         "  g();",
         "}",
       ];
