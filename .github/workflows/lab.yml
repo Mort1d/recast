@@ -1,0 +1,33 @@
+name: lab
+on:
+  push:
+    branches: ['lab/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fix, main]
+        node: ["22.x", "24.x", "26.x"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # main: the old sources with the new tests
+      - if: matrix.code == 'main'
+        run: git checkout 61ee1bcf0ed013fdbcbffb5ac8ac4c664e4a8a6a -- lib test/lines.ts
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run mocha > mocha.log 2>&1
+      - if: always()
+        run: grep -E "passing|failing|pending" mocha.log; grep -E -A3 "^  [0-9]+\) " mocha.log | head -80
