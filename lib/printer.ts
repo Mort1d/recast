@@ -87,6 +87,25 @@ PRp.toString = function () {
 
 const emptyPrintResult = new PrintResult("");
 
+// Finds the original source of the given node, or else that of the first node
+// or comment in it that has one.
+function findSourceLines(
+  value: any,
+  seen: Set<object> = new Set(),
+): Lines | null {
+  if (!value || typeof value !== "object" || seen.has(value)) return null;
+  if (value.loc?.lines) return value.loc.lines;
+  seen.add(value);
+
+  for (const key of Object.keys(value)) {
+    if (key === "loc" || key === "tokens") continue;
+    const lines = findSourceLines(value[key], seen);
+    if (lines) return lines;
+  }
+
+  return null;
+}
+
 interface PrinterType {
   print(ast: any): PrintResultType;
   printGenerically(ast: any): PrintResultType;
@@ -111,38 +130,32 @@ const Printer = function Printer(this: PrinterType, userConfig?: Options) {
 
   const { tabWidth: defaultTabWidth, useTabs: defaultUseTabs } = config;
 
-  // The original source of the first node or comment we print that has one.
-  // This is usually the source of the root node, unless the root node is new.
+  // The original source of the first node or comment that has one. This is
+  // usually the source of the root node, unless the root node is new.
   let sourceLines: Lines | null = null;
 
   // Whether the output is indented with tabs because the original source is.
   let keepTabs = false;
 
-  function forgetSource() {
-    sourceLines = null;
+  function useSourceOf(path: FastPathInstance) {
+    sourceLines = findSourceLines(path.getValue());
     keepTabs = false;
     config.tabWidth = defaultTabWidth;
     config.useTabs = defaultUseTabs;
   }
 
-  function rememberSource(path: FastPathInstance) {
-    // Comments are not nodes, so path.getNode() would skip them.
-    sourceLines ??= path.getValue()?.loc?.lines ?? null;
-  }
-
   // Unless told otherwise, indent with tabs if the original source does. The
   // reused lines count a tab as sourceLines.tabWidth columns, so any other
   // width would change their indentation.
-  function rememberTabs() {
+  function useTabsOfSource() {
     if (
-      !keepTabs &&
       sourceLines?.tabWidth &&
       (explicitUseTabs ?? true) &&
       sourceLines.guessUseTabs()
     ) {
       keepTabs = true;
-      config.useTabs = true;
       config.tabWidth = sourceLines.tabWidth;
+      config.useTabs = true;
     }
   }
 
@@ -181,9 +194,6 @@ const Printer = function Printer(this: PrinterType, userConfig?: Options) {
         }),
       );
     }
-
-    rememberSource(path);
-    rememberTabs();
 
     const oldTabWidth = config.tabWidth;
 
@@ -228,8 +238,7 @@ const Printer = function Printer(this: PrinterType, userConfig?: Options) {
           }),
         );
 
-    // The source of the first node that has one may only be found in here.
-    if (!keepTabs) config.tabWidth = oldTabWidth;
+    config.tabWidth = oldTabWidth;
 
     return lines;
   }
@@ -239,10 +248,11 @@ const Printer = function Printer(this: PrinterType, userConfig?: Options) {
       return emptyPrintResult;
     }
 
-    forgetSource();
-
     const path = FastPath.from(ast);
     path.changes = new Map();
+    useSourceOf(path);
+    useTabsOfSource();
+
     const lines = print(path, {
       includeComments: true,
       avoidRootParens: false,
@@ -265,8 +275,6 @@ const Printer = function Printer(this: PrinterType, userConfig?: Options) {
     // Print the entire AST generically.
     function printGenerically(path: FastPathInstance): Lines {
       return printComments(path, (path) => {
-        rememberSource(path);
-
         return genericPrint(
           path,
           config,
@@ -279,9 +287,9 @@ const Printer = function Printer(this: PrinterType, userConfig?: Options) {
       });
     }
 
-    forgetSource();
-
     const path = FastPath.from(ast);
+    useSourceOf(path);
+
     const oldReuseWhitespace = config.reuseWhitespace;
 
     // Do not reuse whitespace (or anything else, for that matter)

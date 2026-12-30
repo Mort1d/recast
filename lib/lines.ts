@@ -657,11 +657,12 @@ export class Lines {
 
       const before = info.line.slice(0, info.sliceStart);
       if (
-        reuseWhitespace &&
         isOnlyWhitespace(before) &&
-        countSpaces(before, tabWidth) === indent
+        (info.locked ||
+          (reuseWhitespace && countSpaces(before, tabWidth) === indent))
       ) {
-        // Reuse original spaces if the indentation is correct.
+        // Reuse original spaces if the indentation is correct. Those of a
+        // locked line are part of a string or template literal.
         parts.push(info.line.slice(0, info.sliceEnd));
         continue;
       }

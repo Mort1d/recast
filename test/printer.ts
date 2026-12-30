@@ -2522,6 +2522,53 @@ describe("printer", function () {
       );
     });
 
+    it("uses the source of a statement that comes after new code", function () {
+      [undefined, 2, 8].forEach((parseWidth) => {
+        [undefined, 2, 8].forEach((tabWidth) => {
+          const { body } = parse(source.join(eol), {
+            tabWidth: parseWidth ?? 4,
+          }).program;
+          const program = b.program([newStatement(), ...body]);
+          assert.strictEqual(
+            new Printer(tabWidth ? { tabWidth } : {}).print(program).code,
+            [...newLines, "", ...source].join(eol),
+            `${parseWidth} ${tabWidth}`,
+          );
+        });
+      });
+    });
+
+    it("never changes the text of literals", function () {
+      const code = [
+        "\tf(`",
+        "    a",
+        "\tb",
+        "  \tc`, 'd\\",
+        "    e\\",
+        "\tf');",
+      ];
+      const text = code.slice(1);
+      [
+        [...code, "\tg();", "\th();"],
+        [code[0].replace("\t", "  "), ...text, "  g();", "  h();"],
+      ].forEach((lines) => {
+        const ast = parse(lines.join(eol));
+        [
+          { reuseWhitespace: false },
+          { reuseWhitespace: false, useTabs: true },
+          { reuseWhitespace: false, useTabs: false, tabWidth: 2 },
+          { tabWidth: 2 },
+          { tabWidth: 8, useTabs: true },
+        ].forEach((options) => {
+          const printed = recast.print(ast, options).code;
+          assert.ok(
+            printed.includes(text.join(eol)),
+            JSON.stringify([options, printed]),
+          );
+        });
+      });
+    });
+
     it("does not change prettyPrint", function () {
       const ast = parse(["{", "\ta;", "}"].join(eol));
       const printer = new Printer();
